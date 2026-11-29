@@ -66,6 +66,13 @@ button{font:inherit;cursor:pointer}
 .btn.bad{background:linear-gradient(#ff7b7b,var(--bad) 62%);font-size:15px;padding:9px 16px;border-radius:13px;text-shadow:0 1px 0 rgba(120,20,20,.35);
   box-shadow:inset 0 2px 0 rgba(255,255,255,.35),0 3px 0 var(--bad-lip),0 6px 10px rgba(140,30,30,.2)}
 .btn.bad:active{box-shadow:inset 0 2px 0 rgba(255,255,255,.35),0 0 0 var(--bad-lip)}
+/* v46 (Proto-vibe): после победы — одна крупная «Next» внизу, на месте лотка (лоток на победе скрыт); без попапа, праздник прежний */
+#btn-next{display:none;position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 14px);transform:translateX(-50%);z-index:4;animation:nextIn .25s ease-out}
+#btn-next:active{transform:translate(-50%,4px)}
+#btn-next.show{display:block}
+body.won #tray{visibility:hidden}
+@keyframes nextIn{0%{opacity:0;transform:translate(-50%,10px)}100%{opacity:1;transform:translate(-50%,0)}}
+.btn.wait{filter:saturate(.45) brightness(.92);pointer-events:none}   /* v46: «+3 tools» ждёт рекламу */
 .btn svg{width:22px;height:22px;vertical-align:-4px;margin-right:6px}
 #overlay{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(34,44,68,.4);padding:20px;z-index:3}
 #overlay.show{display:flex}
@@ -146,6 +153,7 @@ body.f13 .wpn.sel b{background:#4f9e44}
   <nav id="tray" class="hide" aria-label="weapons"></nav>
   <div id="overlay"><div class="card" id="card"></div></div>
   <div id="toast" class="hide"></div>
+  <button class="btn big" id="btn-next">Next</button>
 </div>
 <!-- Иконки интерфейса — именованные SVG-константы (арт данными, §5/§11). -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -4949,9 +4957,11 @@ function massCheck(s){
 const NAME = 'pulp-drop';
 const UI = {
   endWinDelay: 0.6,     // пауза между победой в ядре и праздником, игровые с (сок ещё льётся в бак)
-  winHold: 2.1,         // сколько держится фраза победы до следующего уровня, реальные с
+  winHold: 2.1,         // сколько держится фраза победы, реальные с (v46: до следующего уровня — по «Next»; сама смена — только в автоигре)
+  nextDelay: 0.7,       // v46: через сколько после праздника появляется «Next», реальные с (палец с последнего броска не нажмёт её случайно)
   endLoseDelay: 0.5,    // пауза между поражением и карточкой, игровые с
   maxSubSteps: 8,       // предел шагов физики за кадр (защита от spiral of death)
+  rewardedLock: 10,     // v46: сколько максимум кнопка «+3 tools» ждёт рекламу заблокированной, если оболочка не сообщила о закрытии, реальные с
   continueTools: 3,     // v7: «+3 tools» на карточке «Out of tools!» — по одному каждого инструмента набора по кругу
   prepSteps: 24,        // v6: шагов досадки следующего уровня за кадр (≈ 0,5 мс), пока идёт праздник или карточка
   toastMs: 1400,        // сколько висит тост
@@ -6509,16 +6519,21 @@ const $ = (id) => document.getElementById(id);
 const levelTable = () => LINE11;   // v25: срез #slice19 убран — уровни 1–25 сотни в линейке игры;   // v24: в срезе (#slice19) — девять уровней CLEAR19   // v15: 110 уровней «развали» — десять из досок и 100 уровней v11 (дальше — по кругу в ядре)
 const okey = () => 'olevel11';   // v25: срез убран;   // v24: прогресс среза — отдельно, линейка игры не меняется   // ключ прогресса линейки v11 в сейве
 const curLevel = () => (G.save[okey()] || 1);
-function isOpen(n){ return G.save.unlockAll || n <= curLevel(); }
+// v46 (Proto-vibe): читы и дев-входы — только за флагом. Оболочка стора ставит window.pfSdk.cheats (в сторе выключен); у нас — адрес ?cheats=1.
+// Без флага: в меню нет «Cheat: unlock all levels» и «Reset progress», клавиши отладки (r m n + -) молчат, дев-хеши (#ut, #unlock, #win,
+// #lose, #stand40=…, #sample=…) не действуют. Ничего не удалено — с флагом всё как прежде. Флаг читается в момент действия (SDK может прийти позже).
+const cheatsOn = () => !!(window.pfSdk && window.pfSdk.cheats) || /[?&#]cheats=1\b/.test(location.href);
+function isOpen(n){ return (cheatsOn() && G.save.unlockAll) || n <= curLevel(); }
 function setUnlockAll(on){ G.save.unlockAll = !!on; save(); log('event', 'cheat', 'unlockAll=' + G.save.unlockAll); }
 const WIN_WORDS = ['Juicy!', 'So fresh!', 'Squeezed!', 'Great!', 'Well done!', 'Pulp perfect!', 'Tasty!', 'Nice pour!'];   // бак v2
 const WIN_WORDS7 = ['Smashed!', 'Juicy!', 'Clean sweep!', 'All gone!', 'Crushed it!'];   // v10: «развали уровень» — наливать нечего, куча разбита
 // v10: сборка для юзер-теста (правило Андрея): игра стартует сразу с уровня, выхода в меню нет, реплея нет (на проигрыше — только Retry).
 // Включается хешем #ut или CFG.userTest = true (флаг задан здесь, в оболочке: ядро байт в байт прежнее). Рабочее меню с читами — в обычной сборке.
-CFG.userTest = CFG.userTest || /^#ut\b/.test(location.hash);
+CFG.userTest = CFG.userTest || (cheatsOn() && /^#ut\b/.test(location.hash));   // v46: #ut — дев-вход, только с флагом читов
 function goto(screen){
   if (CFG.userTest && screen === 'menu'){ if (!G.s) return startLevel(curLevel()); screen = 'game'; }   // v10: юзер-тест — меню нет
   G.screen = screen; log('screen', screen);
+  if (screen !== 'win'){ $('btn-next').classList.remove('show'); document.body.classList.remove('won'); }   // v46: «Next» — только на победе
   const ov = $('overlay'), card = $('card');
   if (screen === 'game'){ ov.classList.remove('show'); return; }
   if (screen === 'win'){ ov.classList.remove('show'); celebrate(); return; }
@@ -6532,27 +6547,53 @@ function goto(screen){
       <div class="row"><button class="btn big" data-act="play">Play · Level ${cl}</button></div>
       <div class="row"><button class="btn plain" data-act="help">How to play</button></div>
       <div class="levels">${lv}</div>
-      ${G.save.unlockAll ? '<button class="cheat" data-act="relock">Cheat on · lock again</button>' : '<button class="cheat" data-act="unlock">Cheat: unlock all levels</button>'}
-      <button class="cheat" data-act="wipe">Reset progress</button>`;
+      ${!cheatsOn() ? '' : (G.save.unlockAll ? '<button class="cheat" data-act="relock">Cheat on · lock again</button>' : '<button class="cheat" data-act="unlock">Cheat: unlock all levels</button>') +
+        '<button class="cheat" data-act="wipe">Reset progress</button>'}`;   // v46: чит и сброс — только за флагом cheatsOn()
   }
   if (screen === 'help'){   // v10: без абзацев — четыре строки «плитка инструмента — слово» (правила уже показаны знакомствами)
     const row = (w, word) => `<div><span class="ti tool" data-w="${w}"><img alt="" src="${weaponIconURL(w)}"></span><b>${word}</b></div>`;
     card.innerHTML = `<h2>How to play</h2><div class="howto">${row('knife', 'cuts')}${row('axe', 'splits')}${row('saw', 'carves')}${row('mace', 'smashes')}</div>
     <div class="row"><button class="btn big" data-act="${G.s && !CFG.userTest ? 'menu' : 'resume'}">Got it</button></div>`; }
   if (screen === 'lose'){
+    G.adOffer = null;   // v46: новая карточка — новое предложение награды
     // v7: инструменты кончились — одна мысль: заголовок, большая зелёная «+3 tools» (заглушка рекламы), маленькая красная «Retry»
     card.innerHTML = `<h2>Out of tools!</h2>
       <div class="row"><button class="btn big" data-act="more"><svg viewBox="0 0 24 24"><use href="#i-ad"/></svg>+${UI.continueTools} tools</button></div>
       <div class="row"><button class="btn bad" data-act="giveup">Retry</button></div>`;
   }
 }
-// Победа: крупная фраза белым с контуром, через UI.winHold — следующий уровень. Без попапа и звёзд; v20: без конфетти и искр-звёздочек у корыта.
+// Победа: крупная фраза белым с контуром; v46 (Proto-vibe): дальше — по крупной «Next» внизу (автоперехода нет: оболочке нужно место под
+// межуровневую рекламу). Без попапа и звёзд; v20: без конфетти и искр-звёздочек у корыта. В автоигре (G.auto) — прежний автопереход.
 function celebrate(){
   const s = G.s, n = s ? s.n : G.save.level;
   const WW = s ? WIN_WORDS7 : WIN_WORDS, phrase = winWord28(WW, n);   // v28.3: соседние уровни — разные фразы
   addWord(phrase, 200, 300, { size: 58, dur: UI.winHold, rise: 12, quiet: true });   // v31: прежняя надпись (ляп v28.2/v28.3 снят по слову Андрея); v20: конфетти с боков сняты (Андрей: «звёздочки не вписываются»)
   Sound.play('win'); Sound.play('confetti'); buzz([20, 40, 20, 40, 60]); Music.duck(0.25, 1.8);
-  G.nextAt = s ? G.rt + UI.winHold : 0; G.aim = null; hideHint();
+  G.nextAt = s && G.auto ? G.rt + UI.winHold : 0; G.aim = null; hideHint();
+  document.body.classList.add('won');
+  if (s && !G.auto){ const at = s; setTimeout(() => { if (G.s === at && G.screen === 'win') $('btn-next').classList.add('show'); }, UI.nextDelay * 1000); }
+}
+$('btn-next').onclick = () => {
+  const s = G.s; if (!s || G.screen !== 'win') return;
+  Sound.init(); Sound.play('click'); log('input', 'button', 'next');
+  F13.stats.winDelay = +(G.rt - G.winAt).toFixed(2); F13.stats.winLeft = F13.frags.length + s.bodies.length;
+  $('btn-next').classList.remove('show'); startLevel(s.n + 1); G.skipDraw = true;   // как прежний автопереход: кадр смены уровня — без отрисовки
+};
+// v46 (Proto-vibe): «+3 tools» — награда за рекламу. Есть pfSdk.showRewarded — инструменты только в его колбэке; нет SDK (наша сборка) — сразу.
+// Пока реклама идёт, кнопка заблокирована; награда — только по последнему нажатию и только на этой карточке: двойное нажатие и поздний
+// колбэк не дадут шести инструментов. Разблокировка кнопки предложение не отменяет — колбэк длинной рекламы (15–30 с) всё равно выдаст.
+function grantTools(){
+  const ws = WEAPON_ORDER.filter(w => G.s.level.loadout[w]); for (let k = 0; k < UI.continueTools; k++) addAmmo(G.s, ws[k % ws.length], 1);
+  G.endAt = 0; FX.lowWarned = false; log('event', 'continue', 'tools=' + JSON.stringify(G.s.ammo)); goto('game'); pump();
+}
+function moreTools(el){
+  const sdk = window.pfSdk;
+  if (!(sdk && typeof sdk.showRewarded === 'function')){ grantTools(); return; }
+  const offer = G.adOffer = { s: G.s }, unlock = () => { if (G.adOffer === offer && el.isConnected){ el.disabled = false; el.classList.remove('wait'); } };
+  el.disabled = true; el.classList.add('wait'); log('event', 'rewarded', 'show');
+  const onReward = () => { if (G.adOffer !== offer) return; G.adOffer = null; if (G.s !== offer.s || G.screen !== 'lose'){ log('event', 'rewarded', 'stale'); return; } log('event', 'rewarded', 'reward'); grantTools(); };
+  try { sdk.showRewarded(onReward, unlock); } catch (e){ log('event', 'rewarded', 'error ' + (e && e.message || e)); unlock(); return; }   // второй аргумент — «закрыли без награды», если оболочка его зовёт
+  setTimeout(unlock, UI.rewardedLock * 1000);   // страховка: оболочка не сообщила о закрытии — кнопка вернётся (награда — всё равно одна на карточку)
 }
 $('card').addEventListener('click', (e) => {
   const el = e.target && e.target.closest && e.target.closest('[data-act]'); if (!el) return;
@@ -6562,15 +6603,14 @@ $('card').addEventListener('click', (e) => {
   else if (act === 'next') startLevel(G.s ? G.s.n + 1 : G.save.level);
   else if (act === 'help') goto('help');
   else if (act === 'lvl'){ const n = +el.dataset.n; if (isOpen(n)) startLevel(n); else toast('Finish level ' + G.save.level + ' first'); }
-  else if (act === 'unlock' || act === 'relock'){ setUnlockAll(act === 'unlock'); goto('menu'); }
-  else if (act === 'wipe'){ G.save = { level: 1, olevel: 1, muted: G.save.muted, unlockAll: false, goal: 'clear' }; save(); goto('menu'); }
-  else if (act === 'more' && G.s){ const ws = WEAPON_ORDER.filter(w => G.s.level.loadout[w]); for (let k = 0; k < UI.continueTools; k++) addAmmo(G.s, ws[k % ws.length], 1);
-    G.endAt = 0; FX.lowWarned = false; log('event', 'continue', 'tools=' + JSON.stringify(G.s.ammo)); goto('game'); pump(); }
+  else if ((act === 'unlock' || act === 'relock') && cheatsOn()){ setUnlockAll(act === 'unlock'); goto('menu'); }
+  else if (act === 'wipe' && cheatsOn()){ G.save = { level: 1, olevel: 1, muted: G.save.muted, unlockAll: false, goal: 'clear' }; save(); goto('menu'); }
+  else if (act === 'more' && G.s && !el.disabled) moreTools(el);
   else if (act === 'giveup'){ startLevel(G.s.n); }
   else if (act === 'resume'){ if (G.s) goto('game'); else startLevel(curLevel()); }
   else goto('menu');
 });
-window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (!h) return;
+window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (!h || !cheatsOn()) return;   // v46: хеш-команды — дев-вход, только с флагом читов
   if (h === 'ut'){ setUserTest(); if (!G.s) startLevel(curLevel()); else goto('game'); return; }   // v10
   if (h === 'menu' || h === 'help' || h === 'win' || h === 'lose'){ if (h !== G.screen) goto(h); return; }
   if (h === 'unlock'){ setUnlockAll(true); goto('menu'); return; }
@@ -6594,7 +6634,10 @@ function heapTop(s){ let t = Infinity; for (const b of s.bodies) t = Math.min(t,
 const curSet = () => 'v11';   // v7: набор уровней «развали»
 function prepLevel(n){ if (G.prep && G.prep.n === n && G.prep.set === curSet()) return;
   G.prep = createBegin(n); G.prep.set = curSet(); log('event', 'prep', 'level=' + n); }
-function startLevel(n){
+// v46 (Proto-vibe, воронка): сцена уровня и старт уровня разделены. loadLevel — только сцена (куча, лес, 3D, въезд фруктов): ей же
+// рисуется фон под меню при загрузке, это не старт. startLevel — единственная точка старта уровня (журнал level.start, название,
+// звук, экран игры): зовут её Play, сетка уровней, Retry, Next и дев-входы. Под меню при загрузке startLevel не вызывается.
+function loadLevel(n){
   n = Math.max(1, n | 0);
   const P0 = G.prep; G.prep = null; G.sol7 = 0;
   if (G.zoom){ G.zoom = null; fit(); }
@@ -6609,11 +6652,15 @@ function startLevel(n){
   const order = G.s.bodies.slice().sort((p, q) => q.y - p.y), N = order.length;      // въезд: нижние предметы первыми
   order.forEach((b, i) => FX.intro.set(b.id, VIEW.introSpread * (N > 1 ? i / (N - 1) : 0)));
   G.introAt = G.rt; G.introUntil = G.rt + (REDUCED ? 0 : VIEW.introSpread + VIEW.introT); FX.introOn = true; log('fx.start', 'intro', 'bodies=' + N);
+  $('toast').classList.add('hide'); toastUntil = 0;
+  TRAYV.key = ''; hud(); fit();
+}
+function startLevel(n){
+  n = Math.max(1, n | 0); loadLevel(n); const N = G.s.bodies.length;
   log('event', 'level.start', 'level=' + n + ' moves=' + G.s.moves + ' bodies=' + N + ' tpl=' + (G.s.level.tpl || '') + '');
   addWord(G.s.level.name, 200, CFG.grindY - 50, { size: 34, dur: V22.hint.title, rise: 6, quiet: true });   // v22: название 0,8 с — уходит до падения фруктов   // название уровня — в пустой зоне полёта
   Sound.play('drop', N);
-  $('toast').classList.add('hide'); toastUntil = 0;
-  TRAYV.key = ''; goto('game'); hud(); fit();
+  goto('game'); hud();
   if (Sound.ac){ Sound.motorOn(); Music.start(); }
 }
 const HUDV = { level: -1, moves: -1, low: null, muted: null };
@@ -6684,6 +6731,7 @@ function onUp(e){
 }
 cv.addEventListener('pointerup', onUp); cv.addEventListener('pointercancel', onUp);
 document.addEventListener('keydown', (e) => {          // дубли на клавиатуру для отладки (§3)
+  if (!cheatsOn()) return;                             // v46: клавиши отладки (пропуск уровня, ускорение) — только с флагом читов
   if (e.key === 'r' && G.s) startLevel(G.s.n);
   else if (e.key === 'm') goto('menu');
   else if (e.key === 'n' && G.s) startLevel(G.s.n + 1);
@@ -11076,7 +11124,7 @@ if (!G.save.v15){ if ((G.save.olevel11 || 1) > 1) G.save.olevel11 = Math.min(LIN
 // v30: линейка — двадцать новых уровней; прежний прогресс (до 110) обрезается до 20 один раз (метка v30)
 if (!G.save.v30){ G.save.olevel11 = Math.min(LINE11.length, G.save.olevel11 || 1); G.save.v30 = 1; save(); }
 G.view3d = true;
-let startHash = location.hash.slice(1) === 'unlock' ? (setUnlockAll(true), 'menu') : location.hash.slice(1);
+let startHash = !cheatsOn() ? '' : location.hash.slice(1) === 'unlock' ? (setUnlockAll(true), 'menu') : location.hash.slice(1);   // v46: без флага читов дев-хеши не действуют — вход всегда через меню
 // v16.1: образец дерева для сверки с рефом — пустой уровень без фруктов, подсказок и руки (только вид, ядро не трогает)
 function sample16(n){
   n = n | 0; if (!n){ G.sample = false; startLevel(curLevel()); return null; }
@@ -11089,7 +11137,7 @@ const sampleHash = (h) => { const m = /^sample=(\d+)/.exec(h); return m ? +m[1] 
 // v10: юзер-тест — сразу с уровня из сейва, без меню
 function setUserTest(){ CFG.userTest = true; document.body.classList.add('ut'); log('event', 'userTest', 'on'); }
 if (CFG.userTest){ setUserTest(); startHash = 'game'; }
-if (startHash === '' || startHash === 'menu' || startHash === 'help'){ startLevel(curLevel()); goto(startHash || 'menu'); }   // v14: меню — поверх уровня в лесу
+if (startHash === '' || startHash === 'menu' || startHash === 'help'){ loadLevel(curLevel()); goto(startHash || 'menu'); }   // v46: под меню — сцена уровня как фон (loadLevel), старт — только по Play;   // v14: меню — поверх уровня в лесу
 else if (startHash === 'win' || startHash === 'lose'){ startLevel(curLevel()); goto(startHash); }
 else if (sampleHash(startHash)) sample16(sampleHash(startHash));
 else if (/^stand40=\d+/.test(startHash)){ CFG.clearSet = 'v40'; setUnlockAll(true); startLevel(+startHash.split('=')[1] || 1); }   // v40: #stand40=k — стенд правил тыквы и граната
